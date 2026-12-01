@@ -1,0 +1,9 @@
+{
+  "name": "US Tax Tool (Federal 1040 + Massachusetts Form 1)",
+  "short_name": "US Tax Tool",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#00a86b",
+  "description": "100% browser-only Federal Form 1040 + MA Form 1 tax calculator, document reader, Form 8949 CSV importer, and 1040-X amended return generator."
+}
