@@ -172,6 +172,8 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
     <p class="sub">Your data stays in this browser. Save a copy as a file to keep it, or to move it to another device.</p>
     <div class="bar">
       <label class="btn" style="font-weight:600">Open file (.json)<input type="file" id="openFile" accept=".json,application/json" style="display:none"></label>
+      <button class="btn" id="saveEnc">Save encrypted (.enc.json)</button>
+      <label class="btn" style="font-weight:600">Open encrypted<input type="file" id="openEnc" accept=".json,.enc.json,application/json" style="display:none"></label>
       <button class="btn" id="copyJson">Copy return data</button>
       <button class="btn" id="pasteToggle">Paste return data</button>
       <button class="btn link" id="newProfile">Add another taxpayer</button>
@@ -204,6 +206,23 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
     <div id="whatIfOut" style="margin-top:12px"></div>
   </div>
   <div id="yearEndPlan"></div>
+  <div id="multiYearCard"></div>
+  <div class="card" id="equityCard">
+    <h3>Equity Comp Helper <span class="sub">RSU / ESPP Code B basis fixer &amp; ISO AMT sweet spot</span></h3>
+    <div class="grid">
+      <label>Stock / Ticker<input id="eqDesc" placeholder="e.g. AAPL RSU"></label>
+      <label>Holding period<select id="eqTerm"><option value="st">Short-term (&le; 1 yr)</option><option value="lt">Long-term (&gt; 1 yr)</option></select></label>
+      <label>Sale proceeds (1099-B Box 1d)<input class="money" inputmode="decimal" id="eqProc" placeholder="0"></label>
+      <label>Broker 1099-B reported basis (often $0)<input class="money" inputmode="decimal" id="eqRep" placeholder="0"></label>
+      <label>True adjusted basis (W-2 vest FMV / ESPP)<input class="money" inputmode="decimal" id="eqTrue" placeholder="0"></label>
+    </div>
+    <div id="eqOut" class="note" style="margin-top:8px"></div>
+    <div class="bar">
+      <button type="button" class="btn pri" id="eqAddLot">Add Form 8949 Code B Lot</button>
+      <button type="button" class="btn" id="isoSweetBtn">Find Max $0-AMT ISO Spread</button>
+    </div>
+    <div id="isoOut" style="margin-top:10px"></div>
+  </div>
   <div id="checkLook"></div>
   <div class="card" id="compareCard">
     <h3>Compare with what was filed <span class="sub">optional</span></h3>
@@ -220,6 +239,12 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
   <p class="lede">The numbers for each form line, the laws applied, and what moves to next year.</p>
   <div class="card"><h3>Summary <button class="btn" id="printPacket" style="font-size:13px;min-height:36px;padding:6px 12px">Print / Save PDF Packet</button></h3><div id="sumTable"></div></div>
   <div class="card" id="estCard"><h3>Next-year quarterly estimated tax plan (1040-ES &amp; MA 1-ES)</h3><div id="estPlan"></div></div>
+  <div class="card" id="w4Card">
+    <h3>Form W-4 &amp; MA M-4 Paycheck Withholding Optimizer</h3>
+    <p class="sub">Adjust payroll withholding so next year lands near $0 owed (no April surprise or Form 2210 penalty).</p>
+    <label style="max-width:260px;margin:8px 0">Pay frequency<select id="w4Freq"><option value="26">Biweekly (26 paychecks/yr)</option><option value="24">Semi-monthly (24/yr)</option><option value="12">Monthly (12/yr)</option><option value="52">Weekly (52/yr)</option></select></label>
+    <div id="w4Out"></div>
+  </div>
   <div class="card"><h3>Line-by-line for filing</h3>
     <p class="sub">Pick your filing screen order below. IRS Free File Fillable Forms uses a leading minus sign (<code>-</code>) for negative numbers and only transcribes W-2 and 1099-R as standalone forms.</p>
     <div class="bar" style="margin:8px 0 12px" id="keyInTabs">
@@ -230,7 +255,7 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
       <button class="btn" data-km="all">All form lines</button>
     </div>
     <div id="keyInNote" class="note" style="margin-bottom:10px"></div>
-    <div id="keyIn"></div><div class="bar"><button class="btn" id="copyKeyIn">Copy this sheet</button><button class="btn pri" id="copyAiFill">Copy AI browser auto-fill payload (.json)</button></div></div>
+    <div id="keyIn"></div><div class="bar"><button class="btn" id="copyKeyIn">Copy this sheet</button><button class="btn pri" id="copyAiFill">Copy AI browser auto-fill payload (.json)</button><button class="btn" id="exportDeprCsv">Export Rental Depreciation Schedule (.csv)</button></div></div>
   <div class="card"><h3>Laws and rules applied</h3><ul class="laws" id="laws"></ul></div>
   <div class="card"><h3>Carry into next year</h3><div id="carryOut"></div>
     <div class="bar"><button class="btn pri" id="rollFwd">Start next year with these</button></div></div>
@@ -239,7 +264,7 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
 </main>
 
 <script>
-/* US Tax Tool engine v0.23 - JavaScript port of ustax/engine.py + params.py (federal 1040 + MA Form 1).
+/* US Tax Tool engine v0.24 - JavaScript port of ustax/engine.py + params.py (federal 1040 + MA Form 1).
    Keep in step with the Python reference; tests/parity.js checks both give the same lines. */
 const UST = (() => {
   const S = "single", MFJ = "mfj", MFS = "mfs", HOH = "hoh";
@@ -461,24 +486,24 @@ const UST = (() => {
 
   function form8949(R, lots) {
     if (!lots || !lots.length) return [0, 0];
-    let stP = 0, stB = 0, stW = 0, ltP = 0, ltB = 0, ltW = 0, hasSt = false, hasLt = false;
+    let stP = 0, stB = 0, stAdj = 0, ltP = 0, ltB = 0, ltAdj = 0, hasSt = false, hasLt = false;
     for (const x of lots) {
-      const pr = r(num(x.proceeds)), ba = r(num(x.basis)), ws = r(num(x.wash_sale));
-      if (String(x.term || "st").toLowerCase() === "lt") { hasLt = true; ltP += pr; ltB += ba; ltW += ws; }
-      else { hasSt = true; stP += pr; stB += ba; stW += ws; }
+      const pr = r(num(x.proceeds)), ba = r(num(x.basis)), adj = r(num(x.wash_sale)) + r(num(x.basis_adj));
+      if (String(x.term || "st").toLowerCase() === "lt") { hasLt = true; ltP += pr; ltB += ba; ltAdj += adj; }
+      else { hasSt = true; stP += pr; stB += ba; stAdj += adj; }
     }
     let stG = 0, ltG = 0;
     if (hasSt) {
       R.set("8949.I.proceeds", stP, "IRC §1001; Form 8949 Part I (short-term proceeds)");
       R.set("8949.I.basis", stB, "IRC §1012; Form 8949 Part I (short-term basis)");
-      if (stW) R.set("8949.I.adj", stW, "IRC §1091; Form 8949 Part I col (g) (wash-sale loss disallowed)");
-      stG = R.set("8949.I.gain", stP - stB + stW, "IRC §1222; Form 8949 Part I (short-term net gain/loss)");
+      if (stAdj) R.set("8949.I.adj", stAdj, "IRC §§1012, 1091; Form 8949 Part I col (g) (Code W wash-sale / Code B RSU-ESPP basis adjustment)");
+      stG = R.set("8949.I.gain", stP - stB + stAdj, "IRC §1222; Form 8949 Part I (short-term net gain/loss)");
     }
     if (hasLt) {
       R.set("8949.II.proceeds", ltP, "IRC §1001; Form 8949 Part II (long-term proceeds)");
       R.set("8949.II.basis", ltB, "IRC §1012; Form 8949 Part II (long-term basis)");
-      if (ltW) R.set("8949.II.adj", ltW, "IRC §1091; Form 8949 Part II col (g) (wash-sale loss disallowed)");
-      ltG = R.set("8949.II.gain", ltP - ltB + ltW, "IRC §1222; Form 8949 Part II (long-term net gain/loss)");
+      if (ltAdj) R.set("8949.II.adj", ltAdj, "IRC §§1012, 1091; Form 8949 Part II col (g) (Code W wash-sale / Code B RSU-ESPP basis adjustment)");
+      ltG = R.set("8949.II.gain", ltP - ltB + ltAdj, "IRC §1222; Form 8949 Part II (long-term net gain/loss)");
     }
     return [stG, ltG];
   }
@@ -626,9 +651,22 @@ const UST = (() => {
       }
       const totAcc = r(acc);
       const gain = r(num(p.sale_price) - num(p.selling_costs) - (totBasis - totAcc));
-      R.set(`4797.${p.name}`, gain, "IRC §§1231, 1250; Form 4797 (sale of rental property)");
-      if (gain > 0) { dispLt += gain; disp1250 += Math.min(gain, totAcc); }
-      else if (gain < 0) dispOrdLoss += gain;
+      if (p.exchange_1031 && gain > 0) {
+        const boot = Math.max(0, r(num(p.boot_received))), recog = Math.min(gain, boot), deferred = gain - recog;
+        const replFmv = r(num(p.replacement_price) || num(p.sale_price)), replBasis = Math.max(0, replFmv - deferred);
+        R.set(`8824.${p.name}.realized`, gain, "IRC §1031; Form 8824 line 19 (realized gain on like-kind exchange)");
+        R.set(`8824.${p.name}.recognized`, recog, "IRC §1031(b); Form 8824 line 23 (recognized gain from boot)");
+        R.set(`8824.${p.name}.deferred`, deferred, "IRC §1031(a); Form 8824 line 24 (deferred gain)");
+        (R.carryovers.exchange_1031 = R.carryovers.exchange_1031 || {})[p.name] = { deferred_gain: deferred, replacement_basis: replBasis };
+        if (recog > 0) {
+          R.set(`4797.${p.name}`, recog, "IRC §§1031(b), 1250; Form 4797 (recognized boot gain on §1031 exchange)");
+          dispLt += recog; disp1250 += Math.min(recog, totAcc);
+        }
+      } else {
+        R.set(`4797.${p.name}`, gain, "IRC §§1231, 1250; Form 4797 (sale of rental property)");
+        if (gain > 0) { dispLt += gain; disp1250 += Math.min(gain, totAcc); }
+        else if (gain < 0) dispOrdLoss += gain;
+      }
     }
     if (dispOrdLoss) R.set("Sch1.4", dispOrdLoss, "IRC §1231; Form 4797 ordinary loss on rental sale");
     return [dispLt, disp1250, dispOrdLoss];
@@ -1499,13 +1537,13 @@ const T = {
   w2: { name: "W-2", hint: "Wages from a job", label: "employer", f: [["employer", "Employer", "t"], ["wages", "Box 1 Wages"], ["fed_wh", "Box 2 Federal tax withheld"], ["ss_wages", "Box 3 Social Security wages"], ["ss_wh", "Box 4 Social Security tax"], ["medicare_wages", "Box 5 Medicare wages"], ["medicare_wh", "Box 6 Medicare tax"], ["d12D", "Box 12 code D (401k)"], ["d12W", "Box 12 code W (HSA, employer)"], ["state_wages", "Box 16 State wages"], ["state_wh", "Box 17 State tax withheld"]] },
   int: { name: "1099-INT", hint: "Bank interest", label: "payer", f: [["payer", "Payer", "t"], ["interest", "Box 1 Interest"], ["fed_wh", "Box 4 Federal tax withheld"]] },
   div: { name: "1099-DIV", hint: "Dividends", label: "payer", f: [["payer", "Payer", "t"], ["ordinary", "Box 1a Ordinary dividends"], ["qualified", "Box 1b Qualified dividends"], ["cap_gain_dist", "Box 2a Capital gain distributions"], ["fed_wh", "Box 4 Federal tax withheld"], ["foreign_tax", "Box 7 Foreign tax paid"]] },
-  lot8949: { name: "Form 8949 Lot", hint: "Single stock/crypto sale", label: "desc", f: [["desc", "Security / asset description", "t"], ["acquired", "Date acquired", "t"], ["sold", "Date sold", "t"], ["term", "Holding period", "sel", () => [["st", "Short-term (<= 1 yr)"], ["lt", "Long-term (> 1 yr)"]]], ["proceeds", "Proceeds (box 1d)"], ["basis", "Cost basis (box 1e)"], ["wash_sale", "Wash-sale loss disallowed (box 1g)"]] },
+  lot8949: { name: "Form 8949 Lot", hint: "Single stock/crypto sale", label: "desc", f: [["desc", "Security / asset description", "t"], ["acquired", "Date acquired", "t"], ["sold", "Date sold", "t"], ["term", "Holding period", "sel", () => [["st", "Short-term (<= 1 yr)"], ["lt", "Long-term (> 1 yr)"]]], ["proceeds", "Proceeds (box 1d)"], ["basis", "Cost basis (box 1e)"], ["wash_sale", "Wash-sale loss disallowed (box 1g)"], ["basis_adj", "Code B RSU/ESPP basis adj (negative reduces gain)"]] },
   b: { name: "1099-B", hint: "Stock sales", label: "payer", f: [["payer", "Broker", "t"], ["proceeds", "Proceeds of a single sale (box 1d)"], ["basis", "Cost basis of that sale (box 1e)"], ["term", "That sale was", "sel", () => [["st", "Short-term (1 year or less)"], ["lt", "Long-term"]]], ["st_net", "Short-term net gain/loss (summary)"], ["lt_net", "Long-term net gain/loss (summary)"]] },
   sa: { name: "HSA: 1099-SA", hint: "HSA withdrawals", label: "payer", f: [["payer", "HSA provider", "t"], ["distributions", "Box 1 Gross distribution"], ["qualified_medical", "Part used for medical costs"]] },
   hsa5498: { name: "HSA: own deposits", hint: "Not through payroll", label: "payer", f: [["payer", "HSA provider", "t"], ["taxpayer_contrib", "Your own contributions for the year"]] },
   m1098: { name: "1098", hint: "Mortgage", label: "payer", f: [["payer", "Lender", "t"], ["use", "This mortgage is on", "sel", useOpts], ["interest", "Box 1 Mortgage interest"], ["points", "Box 6 Points"], ["avg_balance", "Box 2 Outstanding mortgage principal (for $750k Pub. 936 limit)"], ["pre2017", "Loan taken out before Dec 16, 2017? ($1M limit)", "sel", () => [["no", "No"], ["yes", "Yes"]]]] },
   ptax: { name: "Property tax", hint: "Real estate tax", label: "payer", f: [["payer", "Town", "t"], ["use", "Tax on", "sel", useOpts], ["amount", "Real estate tax paid"]] },
-  rent: { name: "Rental property", hint: "Schedule E", label: "name", f: [["name", "Address or name", "t"], ["rents", "Rents received"], ["insurance", "Insurance"], ["mortgage_interest", "Mortgage interest not on a 1098 above"], ["taxes", "Property taxes not entered above"], ["repairs", "Repairs"], ["management", "Management fees"], ["utilities", "Utilities"], ["other_hoa", "HOA / other expenses"], ["basis", "Building cost (not land)"], ["life", "Depreciation life (yrs)", "sel", () => [["27.5", "27.5 yrs (Residential building)"], ["15", "15 yrs (Land improvement / roof / drive)"], ["7", "7 yrs (Equipment)"], ["5", "5 yrs (Appliances / carpet)"]]], ["placed_year", "Year placed in service", "i"], ["placed_month", "Month placed in service (1-12)", "i"], ["fair_rental_days", "Days rented at fair rental price (default 365)", "i"], ["personal_use_days", "Days you used it personally (IRC §280A)", "i"], ["qbi_safe_harbor", "QBI 250-hr safe harbor (Rev. Proc. 2019-38)", "sel", () => [["no", "No"], ["yes", "Yes"]]], ["disposed", "Sold this property this year?", "sel", () => [["no", "No"], ["yes", "Yes (Form 4797 / §469(g))"]]], ["sale_price", "Sale price (if sold)"], ["selling_costs", "Selling costs / commissions (if sold)"], ["land_basis", "Land cost basis (if sold)"], ["disposed_month", "Month sold (1-12, if sold)", "i"]] },
+  rent: { name: "Rental property", hint: "Schedule E", label: "name", f: [["name", "Address or name", "t"], ["rents", "Rents received"], ["insurance", "Insurance"], ["mortgage_interest", "Mortgage interest not on a 1098 above"], ["taxes", "Property taxes not entered above"], ["repairs", "Repairs"], ["management", "Management fees"], ["utilities", "Utilities"], ["other_hoa", "HOA / other expenses"], ["basis", "Building cost (not land)"], ["life", "Depreciation life (yrs)", "sel", () => [["27.5", "27.5 yrs (Residential building)"], ["15", "15 yrs (Land improvement / roof / drive)"], ["7", "7 yrs (Equipment)"], ["5", "5 yrs (Appliances / carpet)"]]], ["placed_year", "Year placed in service", "i"], ["placed_month", "Month placed in service (1-12)", "i"], ["fair_rental_days", "Days rented at fair rental price (default 365)", "i"], ["personal_use_days", "Days you used it personally (IRC §280A)", "i"], ["qbi_safe_harbor", "QBI 250-hr safe harbor (Rev. Proc. 2019-38)", "sel", () => [["no", "No"], ["yes", "Yes"]]], ["disposed", "Sold this property this year?", "sel", () => [["no", "No"], ["yes", "Yes (Form 4797 / §469(g))"]]], ["sale_price", "Sale price (if sold)"], ["selling_costs", "Selling costs / commissions (if sold)"], ["land_basis", "Land cost basis (if sold)"], ["disposed_month", "Month sold (1-12, if sold)", "i"], ["exchange_1031", "IRC §1031 Like-Kind Exchange?", "sel", () => [["no", "No"], ["yes", "Yes (Form 8824 deferred gain)"]]], ["boot_received", "§1031 taxable boot received (if any)"], ["replacement_price", "§1031 replacement property price"]] },
   est: { name: "Estimated payments", hint: "Federal and MA", label: "payer", f: [["payer", "Description", "t"], ["fed", "Federal estimated payments"], ["ma", "MA estimated payments"]] },
   ssa: { name: "SSA-1099", hint: "Social Security", label: "payer", f: [["payer", "Whose benefits", "t"], ["net_benefits", "Box 5 Net benefits"], ["fed_wh", "Box 6 Federal tax withheld"]] },
   r1099: { name: "1099-R", hint: "Pension / IRA", label: "payer", f: [["payer", "Payer", "t"], ["gross", "Box 1 Gross distribution"], ["taxable", "Box 2a Taxable amount"], ["fed_wh", "Box 4 Federal tax withheld"], ["state_wh", "Box 14 State tax withheld"], ["code", "Box 7 Distribution code", "t"], ["ira", "IRA/SEP/SIMPLE box checked", "sel", () => [["no", "No"], ["yes", "Yes"]]], ["ma_exempt", "MA: US or MA government pension (exempt)", "sel", () => [["no", "No"], ["yes", "Yes"]]]] },
@@ -1542,7 +1580,7 @@ function buildInput() {
     inp.capital.st_net += num(v.st_net); inp.capital.lt_net += num(v.lt_net);
     if (String(v.proceeds ?? "").trim() !== "") inp.capital[(v.term || "st") === "lt" ? "lt_net" : "st_net"] += num(v.proceeds) - num(v.basis);
   }
-  const lots = by("lot8949").map(v => ({ desc: v.desc || "", acquired: v.acquired || "", sold: v.sold || "", term: v.term || "st", proceeds: num(v.proceeds), basis: num(v.basis), wash_sale: num(v.wash_sale) }));
+  const lots = by("lot8949").map(v => ({ desc: v.desc || "", acquired: v.acquired || "", sold: v.sold || "", term: v.term || "st", proceeds: num(v.proceeds), basis: num(v.basis), wash_sale: num(v.wash_sale), basis_adj: num(v.basis_adj) }));
   if (lots.length) inp.capital.lots = lots;
   const empW = w2.reduce((t, w) => t + w.box12.W, 0), sa = by("sa"), own = by("hsa5498");
   if (empW || sa.length || own.length) inp.hsa = { coverage: a.hsa_cov || "self", age55: !!a.hsa55, employer_contrib: empW, taxpayer_contrib: own.reduce((t, v) => t + num(v.taxpayer_contrib), 0),
@@ -1559,7 +1597,7 @@ function buildInput() {
     expenses: { ...Object.fromEntries(["insurance", "mortgage_interest", "taxes", "repairs", "management", "utilities", "other_hoa"].map(k => [k, num(v[k])])),
       mortgage_interest: num(v.mortgage_interest) + by("m1098").filter(m => m.use === "rent:" + (v.name || "Rental")).reduce((t, m) => t + num(m.interest) + num(m.points), 0),
       taxes: num(v.taxes) + by("ptax").filter(m => m.use === "rent:" + (v.name || "Rental")).reduce((t, m) => t + num(m.amount), 0) },
-    qbi_safe_harbor: v.qbi_safe_harbor === "yes", disposed: v.disposed === "yes", sale_price: num(v.sale_price), selling_costs: num(v.selling_costs), land_basis: num(v.land_basis), disposed_month: num(v.disposed_month) || 12,
+    qbi_safe_harbor: v.qbi_safe_harbor === "yes", disposed: v.disposed === "yes", sale_price: num(v.sale_price), selling_costs: num(v.selling_costs), land_basis: num(v.land_basis), disposed_month: num(v.disposed_month) || 12, exchange_1031: v.exchange_1031 === "yes", boot_received: num(v.boot_received), replacement_price: num(v.replacement_price),
     assets: num(v.basis) ? [{ desc: "Asset", basis: num(v.basis), life: num(v.life) || 27.5, placed_year: num(v.placed_year) || +p.year, placed_month: Math.min(12, Math.max(1, num(v.placed_month) || 1)) }] : [] }));
   inp.sch1a = { qualified_overtime: num(a.overtime), qualified_tips: num(a.tips), car_loan_interest: num(a.car_interest) };
   if (by("ssa").length) inp.ssa_1099 = by("ssa").map(v => ({ net_benefits: num(v.net_benefits), fed_wh: num(v.fed_wh) }));
@@ -2144,7 +2182,7 @@ function bindAsk() {
 }
 
 /* ---------- step 4 ---------- */
-const GROUPS = [["1040", "Form 1040"], ["Sch1", "Schedule 1"], ["Sch1A", "Schedule 1-A"], ["Sch2", "Schedule 2"], ["Sch3", "Schedule 3"], ["SchA", "Schedule A"], ["SchC", "Schedule C"], ["SchD", "Schedule D"], ["SchE", "Schedule E"], ["SchSE", "Schedule SE"], ["4562", "Form 4562"], ["121", "IRC §121 Home Sale"], ["2210", "Form 2210 (Underpayment)"], ["2441", "Form 2441 (Dependent Care)"], ["4797", "Form 4797"], ["4952", "Form 4952 (Inv. Interest)"], ["6251", "Form 6251 (AMT)"], ["8582", "Form 8582"], ["8949", "Form 8949 (Lots)"], ["8606", "Form 8606 (IRA Basis)"], ["8880", "Form 8880 (Saver's Credit)"], ["8889", "Form 8889"], ["1116", "Form 1116"], ["5329", "Form 5329"], ["5695", "Form 5695 (Energy)"], ["8801", "Form 8801 (Prior AMT)"], ["8936", "Form 8936 (EV Credit)"], ["8962", "Form 8962 (Marketplace PTC)"], ["8959", "Form 8959"], ["8960", "Form 8960"], ["MA1", "MA Form 1"], ["MAB", "MA Schedule B"], ["MAY", "MA Schedule Y"]];
+const GROUPS = [["1040", "Form 1040"], ["Sch1", "Schedule 1"], ["Sch1A", "Schedule 1-A"], ["Sch2", "Schedule 2"], ["Sch3", "Schedule 3"], ["SchA", "Schedule A"], ["SchC", "Schedule C"], ["SchD", "Schedule D"], ["SchE", "Schedule E"], ["SchSE", "Schedule SE"], ["4562", "Form 4562"], ["121", "IRC §121 Home Sale"], ["2210", "Form 2210 (Underpayment)"], ["2441", "Form 2441 (Dependent Care)"], ["4797", "Form 4797"], ["4952", "Form 4952 (Inv. Interest)"], ["6251", "Form 6251 (AMT)"], ["8582", "Form 8582"], ["8949", "Form 8949 (Lots)"], ["8606", "Form 8606 (IRA Basis)"], ["8824", "Form 8824 (§1031 Exchange)"], ["8880", "Form 8880 (Saver's Credit)"], ["8889", "Form 8889"], ["1116", "Form 1116"], ["5329", "Form 5329"], ["5695", "Form 5695 (Energy)"], ["8801", "Form 8801 (Prior AMT)"], ["8936", "Form 8936 (EV Credit)"], ["8962", "Form 8962 (Marketplace PTC)"], ["8959", "Form 8959"], ["8960", "Form 8960"], ["MA1", "MA Form 1"], ["MAB", "MA Schedule B"], ["MAY", "MA Schedule Y"]];
 const FILED = [["1040.11a", "AGI (1040 line 11)"], ["1040.15", "Taxable income (line 15)"], ["1040.24", "Total tax (line 24)"], ["1040.33", "Total payments (line 33)"], ["1040.37", "Amount owed (line 37)"], ["1040.34", "Overpaid (line 34)"], ["MA1.28", "MA total tax (Form 1 line 28)"], ["MA1.51", "MA balance due"]];
 function renderCheck() {
   if (!R) return;
@@ -2241,12 +2279,40 @@ function renderCheck() {
     (!look.length && !un.length && Y().docs.length ? `<div class="card ok">Nothing unusual found, and everything on this return is supported.</div>` : "");
   const f = Y().filed;
   $("#filedGrid").innerHTML = FILED.map(([k, l]) => `<label>${l}<input class="money" inputmode="decimal" data-filed="${k}" value="${f[k] ?? ""}"></label>`).join("");
-  renderCompare(); renderWhatIf();
+  renderCompare(); renderWhatIf(); renderMultiYear(); updateEqPreview();
   $("#lineReview").innerHTML = GROUPS.map(([g, name]) => {
     const rows = Object.entries(R.lines).filter(([k, ln]) => k.split(".")[0] === g && (ln.value || k.startsWith("1040.") || k.startsWith("MA1.")));
     if (!rows.length) return "";
     return `<details><summary>${name}</summary><table>${rows.map(([k, ln]) => `<tr><td>${esc(k.slice(g.length + 1))}<div class="cite">${esc(ln.cite)}${ln.note ? " · " + esc(ln.note) : ""}</div></td><td class="n">${money(ln.value)}</td></tr>`).join("")}</table></details>`;
   }).join("");
+}
+function renderMultiYear() {
+  const p = P(), yrs = Object.keys(p.years).map(Number).filter(y => UST.years.includes(y) && (p.years[y].docs || []).length).sort((a, b) => a - b);
+  if (yrs.length < 2) { $("#multiYearCard").innerHTML = ""; return; }
+  const origY = p.year, rows = [];
+  for (const yr of yrs) {
+    p.year = yr;
+    try {
+      const rY = UST.compute(buildInput(), p.years[yr].carry);
+      const agiY = rY.get("1040.11a"), fedT = rY.get("1040.24"), maT = p.state === "MA" ? rY.get("MA1.32") : 0;
+      const eff = agiY > 0 ? (((fedT + maT) / agiY) * 100).toFixed(1) + "%" : "-";
+      const pal = Object.values(rY.carryovers.passive_unallowed || {}).reduce((a, b) => a + b, 0);
+      const capCo = num(rY.carryovers.st_capital_loss_carryover) + num(rY.carryovers.lt_capital_loss_carryover);
+      const netFed = rY.has("1040.37") ? -rY.get("1040.37") : rY.get("1040.34");
+      rows.push({ yr, agiY, fedT, maT, eff, pal, capCo, netFed });
+    } catch (e) {}
+  }
+  p.year = origY;
+  if (rows.length < 2) { $("#multiYearCard").innerHTML = ""; return; }
+  $("#multiYearCard").innerHTML = `<div class="card"><h3>Multi-Year Side-by-Side Comparison <span class="sub">${rows.length} tax years loaded</span></h3>
+    <div style="overflow-x:auto"><table><tr><th>Year</th><th class="n">AGI</th><th class="n">Fed Tax</th>${p.state === "MA" ? '<th class="n">MA Tax</th>' : ''}<th class="n">Eff. Rate</th><th class="n">Rental PAL</th><th class="n">Cap Loss CO</th><th class="n">Fed Net</th></tr>
+    ${rows.map(x => `<tr><td><b>TY${x.yr}</b></td><td class="n">${money(x.agiY)}</td><td class="n">${money(x.fedT)}</td>${p.state === "MA" ? `<td class="n">${money(x.maT)}</td>` : ''}<td class="n">${x.eff}</td><td class="n">${money(x.pal)}</td><td class="n">${money(x.capCo)}</td><td class="n">${x.netFed >= 0 ? "+" : ""}${money(x.netFed)}</td></tr>`).join("")}</table></div></div>`;
+}
+function updateEqPreview() {
+  const pr = num($("#eqProc")?.value), rep = num($("#eqRep")?.value), tru = num($("#eqTrue")?.value);
+  if (!(pr || rep || tru)) { if ($("#eqOut")) $("#eqOut").textContent = "Enter proceeds, broker-reported basis, and true W-2 adjusted basis to fix Form 8949 Code B double-taxation."; return; }
+  const adj = rep - tru, rawGain = pr - rep, trueGain = pr - tru;
+  $("#eqOut").innerHTML = `Broker gain: <b>${money(rawGain)}</b> → Code B adjustment: <b>${adj >= 0 ? "+" : ""}${money(adj)}</b> → True taxable gain: <b>${money(trueGain)}</b>${adj < 0 ? ` (avoids double-taxing ${money(-adj)} of W-2 income)` : ""}`;
 }
 function renderWhatIf() {
   if (!R || !Y().docs.length) { $("#whatIfOut").innerHTML = ""; return; }
@@ -2275,7 +2341,25 @@ function renderCompare() {
     return `<tr><td>${l}</td><td class="n">${money(num(f[k]))}</td><td class="n ${d ? "diff" : ""}">${money(here)}${d ? ` (${d > 0 ? "+" : ""}${d.toLocaleString()})` : ""}</td></tr>`;
   }).join("")}</table>`;
 }
-function bindCheck() { $("#check").addEventListener("input", e => { if (["wiInc", "wiDed", "wiLtcg", "wiChar"].includes(e.target.id)) { renderWhatIf(); return; } const k = e.target.dataset.filed; if (!k) return; Y().filed[k] = e.target.value; save(); renderCompare(); }); }
+function bindCheck() { $("#check").addEventListener("input", e => { if (["wiInc", "wiDed", "wiLtcg", "wiChar"].includes(e.target.id)) { renderWhatIf(); return; }
+    if (["eqProc", "eqRep", "eqTrue", "eqTerm", "eqDesc"].includes(e.target.id)) { updateEqPreview(); return; } const k = e.target.dataset.filed; if (!k) return; Y().filed[k] = e.target.value; save(); renderCompare(); }); 
+  $("#eqAddLot").onclick = () => {
+    const pr = num($("#eqProc").value), rep = num($("#eqRep").value), tru = num($("#eqTrue").value);
+    if (!pr && !tru) { toast("Enter sale proceeds and true adjusted basis first"); return; }
+    Y().docs.push({ id: uid(), type: "lot8949", v: { desc: $("#eqDesc").value.trim() || "RSU/ESPP Sale (Code B)", term: $("#eqTerm").value || "st", proceeds: pr, basis: rep, wash_sale: 0, basis_adj: rep - tru } });
+    save(); renderDocs(); run(); renderCheck(); toast("Added Form 8949 Code B lot");
+  };
+  $("#isoSweetBtn").onclick = () => {
+    if (!R || !Y().docs.length) { toast("Add your W-2 / income documents first"); return; }
+    const baseInp = buildInput();
+    const checkAmt = sp => { const sim = JSON.parse(JSON.stringify(baseInp)); sim.amt = { ...(sim.amt || {}), iso_spread: sp }; return UST.compute(sim, Y().carry).get("6251.11"); };
+    if (checkAmt(0) > 0) { $("#isoOut").innerHTML = `<p class="note">You are already in AMT (${money(checkAmt(0))}) at $0 ISO spread; any ISO exercise adds 26%–28% AMT.</p>`; return; }
+    let lo = 0, hi = 500000;
+    while (checkAmt(hi) === 0 && hi < 5000000) hi *= 2;
+    for (let i = 0; i < 22; i++) { const mid = Math.floor((lo + hi) / 2); if (checkAmt(mid) === 0) lo = mid; else hi = mid; }
+    $("#isoOut").innerHTML = `<div class="card ok" style="margin:0;padding:10px 12px"><b>ISO AMT Sweet Spot (TY${R.year}):</b> You can exercise up to <b>${money(lo)}</b> of ISO bargain-element spread this year with <b>$0 Form 6251 AMT</b>.</div>`;
+  };
+}
 
 /* ---------- step 5 ---------- */
 const SUM = [["1040.1a", "Wages"], ["1040.2b", "Interest"], ["1040.3b", "Dividends"], ["1040.7a", "Capital gain or loss"], ["1040.8", "Other income (Schedule 1)"], ["1040.11a", "Adjusted gross income"], ["1040.12e", "Deduction"], ["1040.13b", "Schedule 1-A deductions"], ["1040.15", "Taxable income"], ["1040.16", "Income tax"], ["Sch2.21", "Other taxes"], ["1040.24", "Total federal tax"], ["1040.33", "Payments"], ["1040.34", "Federal refund"], ["1040.37", "Federal amount owed"], ["MA1.21", "MA taxable 5% income"], ["MA1.28", "MA tax"], ["MA1.38", "MA withholding"], ["MA1.47", "MA refund"], ["MA1.51", "MA amount owed"]];
@@ -2422,6 +2506,18 @@ function renderForms() {
        ${["Apr 15, " + ny, "Jun 15, " + ny, "Sep 15, " + ny, "Jan 15, " + (ny + 1)].map(d => `<tr><td>${d}</td><td class="n">${money(qFed)}</td>${P().state === "MA" ? `<td class="n">${money(qMa)}</td>` : ""}</tr>`).join("")}
        <tr><th>Annual Total</th><th class="n">${money(qFed * 4)}</th>${P().state === "MA" ? `<th class="n">${money(qMa * 4)}</th>` : ""}</tr></table>`
     : `<p class="sub">Your withholding already covers your current tax within safe-harbor thresholds — no quarterly estimated vouchers required unless your TY${ny} income jumps.</p>`;
+  // Form W-4 & MA M-4 Paycheck Withholding Optimizer
+  const freq = num($("#w4Freq")?.value) || 26;
+  const fGap = R.get("1040.24") - R.get("1040.25d"), mGap = P().state === "MA" ? (R.get("MA1.32") - R.get("MA1.38")) : 0;
+  const nonW2Inc = Math.max(0, R.get("1040.9") - R.get("1040.1a"));
+  const Fw4 = UST.FED[R.year], stdW4 = Fw4 ? Fw4.std_ded[P().fs] : 0;
+  const extraDed = Math.max(0, R.get("1040.12e") - stdW4);
+  const perPayFed = fGap > 0 ? Math.ceil(fGap / freq) : 0, perPayMa = mGap > 0 ? Math.ceil(mGap / freq) : 0;
+  $("#w4Out").innerHTML = `<table><tr><th>Payroll Form Field</th><th class="n">Suggested Setting</th></tr>
+    <tr><td>Form W-4 Step 4(a) · Other income (non-W-2)</td><td class="n">${money(nonW2Inc)}</td></tr>
+    <tr><td>Form W-4 Step 4(b) · Deductions above standard</td><td class="n">${money(extraDed)}</td></tr>
+    <tr><td><b>Form W-4 Step 4(c) · Extra federal withholding / paycheck</b></td><td class="n"><b>${perPayFed ? money(perPayFed) + " / check" : "$0 (on track)"}</b></td></tr>
+    ${P().state === "MA" ? `<tr><td><b>MA Form M-4 Line 5 · Extra MA withholding / paycheck</b></td><td class="n"><b>${perPayMa ? money(perPayMa) + " / check" : "$0 (on track)"}</b></td></tr>` : ""}</table>`;
   const pb = $("#printPacket"); if (pb) pb.onclick = () => window.print();
   $("#laws").innerHTML = laws.map(([c, ks]) => `<li><b>${esc(c)}</b> <span class="cite">· ${esc([...new Set(ks)].slice(0, 5).join(", "))}</span></li>`).join("");
   const co = R.carryovers, out = [];
@@ -2437,6 +2533,27 @@ function renderForms() {
   $("#carryOut").innerHTML = `<table>${out.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="n">${money(v)}</td></tr>`).join("")}</table>`;
 }
 function bindForms() {
+  const w4s = $("#w4Freq"); if (w4s) w4s.onchange = () => renderForms();
+  const edc = $("#exportDeprCsv");
+  if (edc) edc.onclick = () => {
+    const inpD = buildInput(), rents = inpD.rentals || [];
+    if (!rents.length) { toast("No rental properties entered on this return"); return; }
+    const rows = [["Property", "Life_Yrs", "Placed_Year", "Placed_Month", "Basis", "Tax_Year", "Annual_MACRS", "Accumulated_MACRS", "Remaining_Basis"]];
+    for (const p of rents) {
+      for (const a of (p.assets || [])) {
+        let acc = 0; const life = a.life || 27.5, endY = Math.max(R.year, a.placed_year + Math.ceil(life));
+        for (let yy = a.placed_year; yy <= Math.min(endY, R.year + 5); yy++) {
+          const simR = UST.compute({ tax_year: R.year, filing_status: P().fs, rentals: [{ name: p.name, rents: 0, expenses: {}, assets: [{ ...a, placed_year: a.placed_year - (yy - R.year) }] }] });
+          const ann = yy === R.year ? R.get("4562." + p.name) : simR.get("4562." + p.name);
+          acc += ann;
+          rows.push([`"${String(p.name).replace(/"/g, '""')}"`, life, a.placed_year, a.placed_month, a.basis, yy, ann, acc, Math.max(0, a.basis - acc)]);
+        }
+      }
+    }
+    const blob = new Blob([rows.map(r => r.join(",")).join("\n")], { type: "text/csv" });
+    const aEl = document.createElement("a"); aEl.href = URL.createObjectURL(blob); aEl.download = `rental-depreciation-TY${R.year}.csv`; aEl.click();
+    toast("Downloaded rental depreciation schedule CSV");
+  };
   $("#keyInTabs").addEventListener("click", e => { const b = e.target.closest("[data-km]"); if (!b) return; keyMode = b.dataset.km; renderForms(); });
   $("#copyKeyIn").onclick = async () => { const t = keyInList().map(r => `${r[0]}\t${r[1]}\t${r[2]}${r[3] ? "\t" + r[3] : ""}`).join("\n"); try { await navigator.clipboard.writeText(t); toast("Sheet copied"); } catch (e) { toast("Copy blocked here; select the table instead"); } };
   $("#copyAiFill").onclick = async () => {
@@ -2489,6 +2606,37 @@ if (tb) tb.onclick = () => {
   const curT = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = curT; localStorage.setItem("ustax.theme", curT);
 };
+async function encKey(pass, salt) {
+  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+const b64e = u => btoa(String.fromCharCode(...u)), b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const seBtn = $("#saveEnc");
+if (seBtn) seBtn.onclick = async () => {
+  if (!window.crypto || !crypto.subtle) { toast("Encrypted backup requires HTTPS or localhost"); return; }
+  const pass = prompt("Choose a passphrase to AES-256 encrypt your backup file:"); if (!pass) return;
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await encKey(pass, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(db))));
+  const out = JSON.stringify({ ustax_encrypted: 1, alg: "AES-256-GCM", iter: 150000, salt: b64e(salt), iv: b64e(iv), data: b64e(ct) }, null, 2);
+  const aEl = document.createElement("a"); aEl.href = URL.createObjectURL(new Blob([out], { type: "application/json" }));
+  aEl.download = `us-tax-tool-backup-TY${P().year}.enc.json`; aEl.click(); toast("Saved AES-256 encrypted backup");
+};
+const oeInp = $("#openEnc");
+if (oeInp) oeInp.onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const obj = JSON.parse(await f.text());
+    if (!obj.ustax_encrypted) { importText(JSON.stringify(obj)); return; }
+    const pass = prompt("Enter the passphrase to decrypt this backup:"); if (!pass) return;
+    const key = await encKey(pass, b64d(obj.salt));
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(obj.iv) }, key, b64d(obj.data));
+    importText(new TextDecoder().decode(pt)); toast("Decrypted & loaded backup");
+  } catch (err) { toast("Wrong passphrase or invalid encrypted file"); }
+};
+if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
 renderAll();
 }
 </script>
