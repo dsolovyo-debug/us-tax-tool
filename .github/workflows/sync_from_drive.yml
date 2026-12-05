@@ -1,5 +1,8 @@
 name: Sync from Google Drive & Deploy Pages
 
+# Run by hand (Actions -> Run workflow) to pull the newest site bundle from the hub's Drive folder,
+# or automatically on any push to main (e.g. Claude's direct commits).
+# Nothing is committed or deployed unless the safety gate passes.
 on:
   workflow_dispatch:
   push:
@@ -22,18 +25,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Install Google Drive client
-        run: pip install --quiet google-api-python-client google-auth
+      - name: Install tools (Drive client, Chromium for the gate)
+        run: |
+          pip install --quiet google-api-python-client google-auth playwright
+          python -m playwright install --with-deps chromium
 
       - name: Sync latest GitHub Pages ZIP from Google Drive
         env:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
         run: python3 .github/scripts/sync_from_drive.py
+
+      - name: Finalize (service worker version, security policy)
+        run: python3 .github/scripts/finalize_site.py .
+
+      - name: Safety gate
+        run: python3 .github/scripts/check_site.py --browser .
 
       - name: Commit and push changes
         run: |
@@ -41,7 +54,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Sync latest US Tax Tool build from Google Drive"
+            git commit -m "Sync latest US Tax Tool build from Google Drive (safety gate passed)"
             git push
           else
             echo "Already up to date with Google Drive."
@@ -60,13 +73,34 @@ jobs:
         with:
           ref: main
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Chromium for the gate
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Finalize (service worker version, security policy)
+        run: python3 .github/scripts/finalize_site.py .
+
+      - name: Safety gate
+        run: python3 .github/scripts/check_site.py --browser .
+
+      - name: Build site folder (without repo tooling)
+        run: rsync -a --exclude '.git' --exclude '.github' --exclude '_site' ./ _site/
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "."
+          path: "_site"
 
       - name: Deploy to GitHub Pages
         id: deployment

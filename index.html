@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>US Tax Tool</title>
-<meta name="theme-color" content="#00a86b">
-<meta name="description" content="Private, browser-only Federal Form 1040 + Massachusetts Form 1 tax calculator, document reader, Form 8949 CSV importer, and 1040-X amended return tool.">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#00a86b">
+<meta name="description" content="Private, browser-only Federal Form 1040 + Massachusetts Form 1 tax calculator, document reader, Form 8949 CSV importer, and 1040-X amended return tool.">
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 /* VOICE: calm, exact, like a well-run tax office; plain words, one step at a time.
@@ -1896,7 +1898,7 @@ function applyRead(res, file) {
     y.docs.push({ id: uid(), type: d.type, v, auto: true, file: file.name, checks: checksArr, src: d.src || {}, notes: d.notes || [] });
     if (d.type === "w2" && num(v.d12W) > (HSA_SELF_LIMIT[added.year] || 4300) && !y.answers.hsa_cov) {
       // v0.14 (Claude): no longer switches coverage to Family. Code W above the self-only limit is just as often an excess contribution:
-      // Dmitry's real 2025 W-2 ($4,450, self-only coverage, $150 excess on Form 5329) was read as Family, which hid the excess.
+      // A real W-2 with self-only coverage and a small HSA excess was once read as Family, which hid the excess.
       const lim = HSA_SELF_LIMIT[added.year] || 4300;
       (y.info = y.info || []).push(`W-2 box 12 code W is ${money(num(v.d12W))}, above the ${money(lim)} self-only HSA limit. If your HDHP coverage was family, choose Family under Step 3 "HSA coverage"; if it was self-only, the extra ${money(num(v.d12W) - lim)} is an excess contribution (Form 5329) unless it is withdrawn in time.`);
     }
@@ -2078,7 +2080,7 @@ function questions() {
   q.push({ k: "_h_life", t: "h", l: "Life events, gifts & special filings", h: "These rarely appear on a W-2 or 1099, but can trigger separate IRS forms (like Form 709 or FBAR) or extra credits." });
   q.push({ k: "gift_given_amt", t: "m", l: "Largest gift (or forgiven/family loan treated as a gift) you GAVE to any one person", h: "Over $19,000 in 2025/2026 triggers IRS Form 709 (separate gift tax return, usually $0 tax owed under the $15M 2026 lifetime exemption)." });
   if (num(y.answers.gift_given_amt) > 19000) {
-    q.push({ k: "gift_given_to", t: "t", l: "Recipient of that gift (name & relationship)", h: "Used on Form 709 Schedule A (e.g., Son — Dmitry)" });
+    q.push({ k: "gift_given_to", t: "t", l: "Recipient of that gift (name & relationship)", h: "Used on Form 709 Schedule A (e.g., Son — Alex)" });
     if (P().fs === "mfj") q.push({ k: "gift_split", t: "c", l: "Elect gift-splitting with your spouse on Form 709?", h: "Doubles the annual exclusion from $19,000 to $38,000 (both spouses sign Form 709)" });
   }
   q.push({ k: "gift_received_amt", t: "m", l: "Large gift (or family loan treated as a gift) you RECEIVED", h: "US gifts are tax-free to the recipient (IRC § 102), but the donor must file Form 709 if over $19,000." });

@@ -1,11 +1,18 @@
 {
+  "id": "./",
   "name": "US Tax Tool (Federal 1040 + Massachusetts Form 1)",
   "short_name": "US Tax Tool",
+  "description": "Federal Form 1040 + Massachusetts Form 1 tax preparation that runs entirely in your browser: documents are read on your device and nothing is uploaded.",
+  "lang": "en-US",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#082e53",
   "theme_color": "#00a86b",
-  "description": "100% offline-capable, browser-only Federal Form 1040 + MA Form 1 tax suite with RSU/ESPP/ISO planner, Multi-Year Dashboard, W-4 Optimizer, and AES-256 encrypted backup.",
+  "categories": [
+    "finance",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "./icons/icon-192.png",
