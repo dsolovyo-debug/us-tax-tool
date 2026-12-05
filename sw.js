@@ -2,7 +2,7 @@
    - Pages (navigations): network first, so a new version shows up as soon as you're online; cached copy offline.
    - App files and the PDF/OCR libraries: served from cache, refreshed when the version below changes.
    - Only successful same-origin responses are cached; a missing file is never answered with the HTML page. */
-const VERSION = "b9025af3481e";
+const VERSION = "14a8160987ef";
 const CACHE = "ustax-" + VERSION;
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./favicon.ico", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-512.png", "./lib/intake.js", "./lib/reader.js", "./lib/ocr-worker.js"];
 self.addEventListener("install", e => {
