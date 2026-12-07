@@ -45,7 +45,38 @@ nav.steps{display:flex;gap:2px;max-width:1080px;margin:8px auto 0;overflow-x:aut
 nav.steps button{flex:1 0 auto;background:transparent;border:0;border-bottom:4px solid transparent;color:#fff;padding:10px 6px;min-height:48px;cursor:pointer;font-weight:600;opacity:.85;font-size:15px}
 nav.steps button[aria-current=step]{border-color:#fff;opacity:1}
 nav.steps b{display:inline-block;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.22);font-size:13px;line-height:22px;margin-right:6px}
-@media(max-width:480px){nav.steps b{display:none}.brand{font-size:16px}}
+header.top{position:sticky;top:0;z-index:30}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.about-btn{background:transparent;border:0;padding:0;margin:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;flex-shrink:0}
+.about-btn img{display:block;border-radius:7px;box-shadow:0 1px 4px rgba(0,0,0,.28)}
+dialog.about-dlg{max-width:360px;width:calc(100vw - 32px);border:1px solid var(--line);border-radius:16px;padding:18px 20px;background:var(--card);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.35)}
+dialog.about-dlg::backdrop{background:rgba(4,20,13,.55);backdrop-filter:blur(3px)}
+.about-kv{display:grid;gap:6px;margin:12px 0;padding:10px 12px;border-radius:10px;background:var(--field);border:1px solid var(--line);font-size:13px}
+.about-kv div{display:flex;justify-content:space-between;gap:10px}.about-kv span{color:var(--muted)}.about-kv b{font-variant-numeric:tabular-nums}
+@media(max-width:600px){
+  .top{padding:8px 12px 0}
+  .top .row{flex-wrap:nowrap;gap:6px 8px}
+  .brand{font-size:15px;gap:6px}
+  .who{flex-wrap:nowrap;gap:4px;min-width:0;flex-shrink:1}
+  .who select,.acct,#themeBtn{padding:4px 8px;font-size:13px;min-height:44px}
+  .acct{max-width:30vw}
+  .live{margin:6px auto 0;gap:6px}
+  .res{padding:6px 10px;border-radius:10px}
+  .res .k{font-size:12px}
+  .res .v{font-size:clamp(20px,5.8vw,28px)}
+  .res .s{font-size:11.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  nav.steps{margin:4px auto 0}
+  nav.steps button{min-height:44px;padding:6px 4px;font-size:13.5px}
+  nav.steps b{display:none}
+  header.top.compact{padding-top:4px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+  header.top.compact .row{display:none}
+  header.top.compact .live{margin-top:0;gap:6px}
+  header.top.compact .res{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:4px 10px;border-radius:8px}
+  header.top.compact .res .k{font-size:11px}
+  header.top.compact .res .v{font-size:17px}
+  header.top.compact .res .s{display:none}
+  header.top.compact nav.steps{margin-top:2px}
+}
 main{max-width:720px;margin:0 auto;padding:24px max(5vw,16px) 64px}
 section[hidden]{display:none}
 h2{font-size:clamp(26px,5vw,34px);font-weight:800;margin-bottom:6px}
@@ -97,13 +128,13 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
 .kpi .kl{font-size:12px;color:var(--muted);font-weight:600}.kpi .kv{font-size:22px;font-weight:800;margin-top:2px}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:var(--em);color:#fff}
 .badge.warn{background:#b3261e}
-@media print{header.top nav.steps,.bar,.drop,.types,.toast,#compareCard{display:none!important}section[hidden]{display:none!important}body{background:#fff;color:#000}header.top{background:#007a4d;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{break-inside:avoid;border:1px solid #ccc}}
+@media print{header.top nav.steps,.bar,.drop,.types,.toast,#compareCard{display:none!important}section[hidden]{display:none!important}body{background:#fff;color:#000}header.top{position:static;background:#007a4d;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{break-inside:avoid;border:1px solid #ccc}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="row">
-    <div class="brand"><img src="icons/icon-192.png" alt="" width="28" height="28" style="border-radius:7px;vertical-align:middle;margin-right:8px;box-shadow:0 1px 4px rgba(0,0,0,.28)">US Tax Tool</div>
+    <div class="brand"><button type="button" id="aboutBtn" class="about-btn" aria-label="About US Tax Tool" title="About US Tax Tool (v0.27)"><img src="icons/icon-192.png" alt="" width="28" height="28"></button><span>US Tax Tool</span></div>
     <div class="who">
       <button type="button" class="acct" id="acctBtn" aria-label="Switch or add account"><span id="acctName"></span> ▾</button>
       <select id="year" aria-label="Tax year"></select>
@@ -291,6 +322,24 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
 </section>
 <div class="toast" id="toast" role="status"></div>
 </main>
+
+<dialog id="aboutDlg" class="about-dlg" aria-labelledby="aboutTitle">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+    <div style="display:flex;align-items:center;gap:10px">
+      <img src="icons/icon-192.png" alt="" width="34" height="34" style="border-radius:8px">
+      <div><h3 id="aboutTitle" style="font-size:16px;font-weight:800">US Tax Tool</h3><div class="note">Federal Form 1040 &amp; MA Form 1</div></div>
+    </div>
+    <button type="button" id="aboutCloseX" class="btn" aria-label="Close" style="min-height:36px;padding:4px 10px">&#x2715;</button>
+  </div>
+  <div class="about-kv">
+    <div><span>Version</span><b>v0.27</b></div>
+    <div><span>Build date</span><b>2026-12-06</b></div>
+    <div><span>Build / deploy time</span><b>2026-12-06 18:52 ET</b></div>
+    <div><span>Privacy</span><b>Browser-only &middot; Zero-CDN</b></div>
+  </div>
+  <p class="note" style="margin:0 0 12px">All calculations, PDF/OCR document reading, and accounts run locally on your device. Nothing is uploaded.</p>
+  <div class="bar" style="margin-top:0;justify-content:flex-end"><button type="button" id="aboutClose" class="btn pri">Close</button></div>
+</dialog>
 
 <script>
 /* US Tax Tool engine v0.24 - JavaScript port of ustax/engine.py + params.py (federal 1040 + MA Form 1).
@@ -2732,6 +2781,25 @@ async function openBackup(e) {
 }
 if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+const aboutBtn = $("#aboutBtn"), aboutDlg = $("#aboutDlg");
+if (aboutBtn && aboutDlg) {
+  aboutBtn.onclick = () => { if (aboutDlg.showModal) aboutDlg.showModal(); else aboutDlg.setAttribute("open", ""); };
+  const closeAbout = () => { if (aboutDlg.close) aboutDlg.close(); else aboutDlg.removeAttribute("open"); };
+  if ($("#aboutClose")) $("#aboutClose").onclick = closeAbout;
+  if ($("#aboutCloseX")) $("#aboutCloseX").onclick = closeAbout;
+  aboutDlg.addEventListener("click", e => { if (e.target === aboutDlg) closeAbout(); });
+}
+const topHdr = document.querySelector("header.top");
+if (topHdr) {
+  const syncCompact = () => {
+    if (window.innerWidth > 600 || document.body.classList.contains("acct-mode")) { topHdr.classList.remove("compact"); return; }
+    const y = window.scrollY || 0;
+    if (y > 56) topHdr.classList.add("compact");
+    else if (y < 16) topHdr.classList.remove("compact");
+  };
+  window.addEventListener("scroll", syncCompact, { passive: true });
+  window.addEventListener("resize", syncCompact, { passive: true });
 }
 renderAll();
 }
