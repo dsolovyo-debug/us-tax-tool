@@ -134,7 +134,7 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
 <body>
 <header class="top">
   <div class="row">
-    <div class="brand"><button type="button" id="aboutBtn" class="about-btn" aria-label="About US Tax Tool" title="About US Tax Tool (v0.27)"><img src="icons/icon-192.png" alt="" width="28" height="28"></button><span>US Tax Tool</span></div>
+    <div class="brand"><button type="button" id="aboutBtn" class="about-btn" aria-label="About US Tax Tool" title="About US Tax Tool (v0.28)"><img src="icons/icon-192.png" alt="" width="28" height="28"></button><span>US Tax Tool</span></div>
     <div class="who">
       <button type="button" class="acct" id="acctBtn" aria-label="Switch or add account"><span id="acctName"></span> ▾</button>
       <select id="year" aria-label="Tax year"></select>
@@ -332,9 +332,9 @@ textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13p
     <button type="button" id="aboutCloseX" class="btn" aria-label="Close" style="min-height:36px;padding:4px 10px">&#x2715;</button>
   </div>
   <div class="about-kv">
-    <div><span>Version</span><b>v0.27</b></div>
-    <div><span>Build date</span><b>2026-12-06</b></div>
-    <div><span>Build / deploy time</span><b>2026-12-06 18:52 ET</b></div>
+    <div><span>Version</span><b>v0.28</b></div>
+    <div><span>Build date</span><b>2026-12-07</b></div>
+    <div><span>Build / deploy time</span><b>2026-12-07 13:35 ET</b></div>
     <div><span>Privacy</span><b>Browser-only &middot; Zero-CDN</b></div>
   </div>
   <p class="note" style="margin:0 0 12px">All calculations, PDF/OCR document reading, and accounts run locally on your device. Nothing is uploaded.</p>
@@ -1608,6 +1608,7 @@ const money = n => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleSt
 const num = v => { const x = parseFloat(String(v ?? "").replace(/[$,\s]/g, "")); return isFinite(x) ? x : 0; };
 const show = v => (v === "" || v == null) ? "" : (isFinite(num(v)) && String(v).trim() !== "" ? num(v).toLocaleString("en-US", { maximumFractionDigits: 2 }) : v);
 const uid = () => Math.random().toString(36).slice(2, 9);
+const safeId = id => /^[a-z0-9_-]{1,32}$/i.test(String(id || "")) ? String(id) : uid();
 const toast = m => { $("#toast").textContent = m; clearTimeout(toast.t); toast.t = setTimeout(() => $("#toast").textContent = "", 2600); };
 
 /* ---------- document types: fields mirror the boxes on each form ---------- */
@@ -1828,22 +1829,29 @@ function bindYou() {
   $("#openFile").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(importText); e.target.value = ""; };
 }
 function importText(txt) {
-  let d; try { d = JSON.parse(txt); } catch (e) { toast("That isn't valid return data"); return; }
-  if (d.ustax && d.profile) { const p = d.profile; p.id = p.id || uid(); db.profiles[p.id] = p; db.active = p.id; }
-  else if (d.profiles && typeof d.profiles === "object") { // a full backup (all accounts), e.g. a decrypted .enc.json
-    const ps = Object.values(d.profiles).filter(p => p && p.years); if (!ps.length) { toast("No accounts in that backup"); return; }
-    ps.forEach(p => { p.id = p.id || uid(); db.profiles[p.id] = p; }); db.active = db.profiles[d.active] ? d.active : ps[0].id;
-    migrateAccounts(); if (!db.active) { renderAccounts(); go("accounts"); toast(`Restored ${ps.length} account${ps.length > 1 ? "s" : ""}`); return; }
-    save(); renderAll(); go(Y().docs.length ? "check" : "docs"); toast(`Restored ${ps.length} account${ps.length > 1 ? "s" : ""}`); return;
+  let d; try { d = JSON.parse(txt); } catch (e) { toast("That isn't valid return data"); return false; }
+  if (d.ustax && d.profile && typeof d.profile === "object") {
+    const p = d.profile; p.id = safeId(p.id); p.years = p.years || {}; db.profiles[p.id] = p; db.active = p.id;
+    migrateAccounts();
+    if (!db.active || p.name === UNNAMED) { renderAccounts(); go("accounts"); toast(p.name === UNNAMED ? "Loaded — give this account a name" : "Loaded"); return true; }
   }
-  else if (d.tax_year && !P()) { toast("Create or open an account first"); return; }
+  else if (d.profiles && typeof d.profiles === "object") { // a full backup (all accounts), e.g. a decrypted .enc.json
+    const ps = Object.values(d.profiles).filter(p => p && p.years); if (!ps.length) { toast("No accounts in that backup"); return false; }
+    let activeId = d.active;
+    ps.forEach(p => { const oldId = p.id; p.id = safeId(p.id); if (oldId === activeId) activeId = p.id; db.profiles[p.id] = p; });
+    db.active = db.profiles[activeId] ? activeId : ps[0].id;
+    migrateAccounts();
+    if (!db.active || P().name === UNNAMED) { renderAccounts(); go("accounts"); toast(`Restored ${ps.length} account${ps.length > 1 ? "s" : ""}`); return true; }
+    save(); renderAll(); go(Y().docs.length ? "check" : "docs"); toast(`Restored ${ps.length} account${ps.length > 1 ? "s" : ""}`); return true;
+  }
+  else if (d.tax_year && !P()) { toast("Create or open an account first"); return false; }
   else if (d.tax_year && (d.w2 || d.int_1099 || d.div_1099 || d.ssa_1099 || d.r_1099 || d.nec_1099 || d.k_1099 || d.unemp_1099g || d.rentals)) { // engine input file (e.g. fixtures/*_input.json)
     const p = P(), { docs, answers } = inputToDocs(d);
     p.year = d.tax_year; p.fs = d.filing_status || p.fs; p.state = d.state ?? p.state;
     const priorCarry = d._prior ? { ...d._prior, _from: d.tax_year - 1 } : (Y().carry || {});
     p.years[d.tax_year] = { docs, answers, carry: priorCarry, filed: {} };
-  } else { toast("Not a US Tax Tool file"); return; }
-  save(); renderAll(); go("docs"); toast("Loaded");
+  } else { toast("Not a US Tax Tool file"); return false; }
+  save(); renderAll(); go("docs"); toast("Loaded"); return true;
 }
 
 /* ---------- step 2 ---------- */
@@ -2700,9 +2708,10 @@ function renderAccounts() {
   $("#acctList").innerHTML = ps.map(p => {
     const yrs = Object.entries(p.years || {}).filter(([, y]) => (y.docs || []).length).map(([k]) => k).sort();
     const meta = `${esc(fsLabel(p.fs))} · ${p.state ? "MA" : "Federal only"} · ${yrs.length ? "returns: " + yrs.join(", ") : "no documents yet"}`;
-    if (acctDel === p.id) return `<div class="card look" data-acct="${p.id}"><h3>Delete ${esc(p.name)}?</h3><p style="margin:6px 0 0">This removes the account and every tax year in it from this device. It can't be undone. Save an encrypted backup first if you might need it.</p><div class="bar"><button class="btn pri" style="background:#b3261e;border-color:#b3261e" data-acct-delgo="${p.id}">Delete for good</button><button class="btn" data-acct-cancel>Cancel</button></div></div>`;
-    if (acctEdit === p.id || p.name === UNNAMED && acctEdit === null) return `<div class="card acard" data-acct="${p.id}"><label style="flex:1 1 220px">Account name<input data-acct-name="${p.id}" value="${p.name === UNNAMED ? "" : esc(p.name)}" maxlength="60" autocomplete="off" placeholder="e.g. Alex"></label><div class="bar"><button class="btn pri" data-acct-rename="${p.id}">Save name</button>${p.name === UNNAMED ? "" : `<button class="btn" data-acct-cancel>Cancel</button>`}</div><div class="am" style="flex-basis:100%">${meta}</div></div>`;
-    return `<div class="card acard${p.id === db.active ? " cur" : ""}" data-acct="${p.id}"><div><div class="an">${esc(p.name)}${p.id === db.active ? ` <span class="badge">open</span>` : ""}</div><div class="am">${meta}</div></div><div class="bar"><button class="btn pri" data-acct-open="${p.id}">Open</button><button class="btn" data-acct-edit="${p.id}">Rename</button><button class="btn link del" data-acct-del="${p.id}">Delete</button></div></div>`;
+    const pid = esc(p.id);
+    if (acctDel === p.id) return `<div class="card look" data-acct="${pid}"><h3>Delete ${esc(p.name)}?</h3><p style="margin:6px 0 0">This removes the account and every tax year in it from this device. It can't be undone. Save an encrypted backup first if you might need it.</p><div class="bar"><button class="btn pri" style="background:#b3261e;border-color:#b3261e" data-acct-delgo="${pid}">Delete for good</button><button class="btn" data-acct-cancel>Cancel</button></div></div>`;
+    if (acctEdit === p.id || p.name === UNNAMED && acctEdit === null) return `<div class="card acard" data-acct="${pid}"><label style="flex:1 1 220px">Account name<input data-acct-name="${pid}" value="${p.name === UNNAMED ? "" : esc(p.name)}" maxlength="60" autocomplete="off" placeholder="e.g. Alex"></label><div class="bar"><button class="btn pri" data-acct-rename="${pid}">Save name</button>${p.name === UNNAMED ? "" : `<button class="btn" data-acct-cancel>Cancel</button>`}</div><div class="am" style="flex-basis:100%">${meta}</div></div>`;
+    return `<div class="card acard${p.id === db.active ? " cur" : ""}" data-acct="${pid}"><div><div class="an">${esc(p.name)}${p.id === db.active ? ` <span class="badge">open</span>` : ""}</div><div class="am">${meta}</div></div><div class="bar"><button class="btn pri" data-acct-open="${pid}">Open</button><button class="btn" data-acct-edit="${pid}">Rename</button><button class="btn link del" data-acct-del="${pid}">Delete</button></div></div>`;
   }).join("");
   $("#newAcctName").placeholder = ps.length ? "e.g. Alex, or Pat & Sam" : "Your name, or e.g. Pat & Sam";
 }
@@ -2776,7 +2785,7 @@ async function openBackup(e) {
     const pass = prompt("Enter the passphrase to decrypt this backup:"); if (!pass) return;
     const key = await encKey(pass, b64d(obj.salt));
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(obj.iv) }, key, b64d(obj.data));
-    importText(new TextDecoder().decode(pt)); toast("Decrypted & loaded backup");
+    if (importText(new TextDecoder().decode(pt))) toast("Decrypted & loaded backup");
   } catch (err) { toast("Wrong passphrase or invalid encrypted file"); }
 }
 if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) {
